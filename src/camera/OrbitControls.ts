@@ -177,6 +177,7 @@ export class OrbitControls {
       this.target.z - this.distance * Math.cos(this.yaw) * cosPitch,
     );
     this.camera.transform.lookAt(this.target);
+    this.camera.needsUpdate = true;
   }
 
   /** Eases the zoom there, as a wheel does. */
