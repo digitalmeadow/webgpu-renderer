@@ -415,6 +415,13 @@ export class MaterialManager {
 
     const shaderModule = this.device.createShaderModule({ code: customShader });
     const isOpaque = pass === "geometry";
+    const vertexBufferLayouts = [
+      Vertex.getBufferLayout(),
+      getInstanceBufferLayout(),
+    ];
+    if (material.customVertexBufferLayout) {
+      vertexBufferLayouts.push(material.customVertexBufferLayout);
+    }
 
     const pipeline = this.device.createRenderPipeline({
       label: `Custom Material Pipeline: ${material.name} (${pass})`,
@@ -424,7 +431,7 @@ export class MaterialManager {
       vertex: {
         module: shaderModule,
         entryPoint: "vs_main",
-        buffers: [Vertex.getBufferLayout(), getInstanceBufferLayout()],
+        buffers: vertexBufferLayouts,
       },
       fragment: {
         module: shaderModule,

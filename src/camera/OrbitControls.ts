@@ -22,6 +22,11 @@ export interface OrbitControlsOptions {
   zoomToCursor?: boolean;
   /** Shift-drag slides the target across the view. */
   enablePan?: boolean;
+  /** Radians the view may turn either side of straight on: a scene with a back the camera mustn't reach. */
+  minYaw?: number;
+  maxYaw?: number;
+  minPitch?: number;
+  maxPitch?: number;
 }
 
 const MAX_PITCH = Math.PI / 2 - 0.01;
@@ -47,6 +52,10 @@ export class OrbitControls {
   autoRotateSpeed: number;
   zoomToCursor: boolean;
   enablePan: boolean;
+  minYaw: number;
+  maxYaw: number;
+  minPitch: number;
+  maxPitch: number;
   /** While true the view keeps still: no idle spin, and a glide in progress stops. */
   hold = false;
 
@@ -102,6 +111,10 @@ export class OrbitControls {
     this.autoRotateSpeed = options.autoRotateSpeed ?? 0;
     this.zoomToCursor = options.zoomToCursor ?? false;
     this.enablePan = options.enablePan ?? false;
+    this.minYaw = options.minYaw ?? -Infinity;
+    this.maxYaw = options.maxYaw ?? Infinity;
+    this.minPitch = Math.max(-MAX_PITCH, options.minPitch ?? -MAX_PITCH);
+    this.maxPitch = Math.min(MAX_PITCH, options.maxPitch ?? MAX_PITCH);
 
     const { signal } = this.abort;
     canvas.addEventListener("pointerdown", this.onPointerDown, { signal });
@@ -147,7 +160,13 @@ export class OrbitControls {
       this.velocityYaw *= keep;
       this.velocityPitch *= keep;
     }
-    this.goalPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.goalPitch));
+    const yaw = Math.max(this.minYaw, Math.min(this.maxYaw, this.goalYaw));
+    const pitch = Math.max(this.minPitch, Math.min(this.maxPitch, this.goalPitch));
+    // A fling that reaches a limit stops there rather than pressing on against it.
+    if (yaw !== this.goalYaw) this.velocityYaw = 0;
+    if (pitch !== this.goalPitch) this.velocityPitch = 0;
+    this.goalYaw = yaw;
+    this.goalPitch = pitch;
     this.lastGoalYaw = this.goalYaw;
     this.lastGoalPitch = this.goalPitch;
 

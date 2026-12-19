@@ -283,6 +283,10 @@ export class ForwardPass {
           passEncoder.setPipeline(pipeline);
           currentPipeline = pipeline;
         }
+        if (mat.customVertexBufferLayout) {
+          if (!group.geometry.customVertexBuffer) continue;
+          passEncoder.setVertexBuffer(2, group.geometry.customVertexBuffer);
+        }
         // Custom material owns group 1
         passEncoder.setBindGroup(1, mat.bindGroup);
         lightSceneAtGroup1 = false;

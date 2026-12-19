@@ -143,9 +143,15 @@ export class Renderer {
     this.context = context;
     this.format = format;
     this.alphaMode = options.alphaMode ?? "premultiplied";
-    this.maxDirectionalLights =
-      options.maxDirectionalLights ?? DEFAULT_MAX_DIRECTIONAL_LIGHTS;
-    this.maxSpotLights = options.maxSpotLights ?? DEFAULT_MAX_SPOT_LIGHTS;
+    // Shadow and occlusion maps are array textures, one layer per light: an array can't be empty
+    this.maxDirectionalLights = Math.max(
+      1,
+      options.maxDirectionalLights ?? DEFAULT_MAX_DIRECTIONAL_LIGHTS,
+    );
+    this.maxSpotLights = Math.max(
+      1,
+      options.maxSpotLights ?? DEFAULT_MAX_SPOT_LIGHTS,
+    );
     this.occlusionMapSize =
       options.occlusionMapSize ?? DEFAULT_OCCLUSION_MAP_SIZE;
     this.targetRenderWidth = options.renderWidth ?? 0;

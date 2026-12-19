@@ -7,6 +7,8 @@ export class Geometry {
 
   public vertexBuffer: GPUBuffer;
   public indexBuffer: GPUBuffer;
+  // Per-vertex data beyond Vertex's, for a MaterialCustom that declares its layout
+  public customVertexBuffer: GPUBuffer | null = null;
   public vertexCount: number;
   public indexCount: number;
 
@@ -35,6 +37,19 @@ export class Geometry {
     device.queue.writeBuffer(this.indexBuffer, 0, indexData);
 
     this.aabb = this.computeAABB();
+  }
+
+  setCustomVertexData(
+    device: GPUDevice,
+    customVertexData: Float32Array<ArrayBuffer>,
+  ): void {
+    this.customVertexBuffer?.destroy();
+    this.customVertexBuffer = device.createBuffer({
+      label: "Geometry Custom Vertex Buffer",
+      size: customVertexData.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    device.queue.writeBuffer(this.customVertexBuffer, 0, customVertexData);
   }
 
   private computeAABB(): AABB {

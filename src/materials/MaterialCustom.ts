@@ -25,6 +25,10 @@ import { MaterialBase, MaterialType, AlphaMode } from "./MaterialBase";
 // InstanceInput layout (locations 6–12):
 //   model_matrix split across 4x vec4 (loc 6–9), billboard_axis: u32 (loc 10),
 //   custom_data_0: vec4 (loc 11), custom_data_1: vec4 (loc 12)
+//
+// Custom vertex attributes (optional, locations 13+):
+//   customVertexBufferLayout describes a third vertex buffer, read from each
+//   geometry's customVertexBuffer. Geometries without one are not drawn.
 
 interface MaterialCustomOptions {
   name: string;
@@ -34,6 +38,7 @@ interface MaterialCustomOptions {
   };
   bindGroupLayout: GPUBindGroupLayout;
   bindGroup: GPUBindGroup;
+  customVertexBufferLayout?: GPUVertexBufferLayout;
   alphaMode?: AlphaMode;
   doubleSided?: boolean;
 }
@@ -43,6 +48,7 @@ export class MaterialCustom extends MaterialBase {
   passes: { geometry?: string; forward?: string } = {};
   bindGroupLayout: GPUBindGroupLayout;
   bindGroup: GPUBindGroup;
+  customVertexBufferLayout: GPUVertexBufferLayout | null;
 
   constructor(
     _device: GPUDevice,
@@ -54,5 +60,6 @@ export class MaterialCustom extends MaterialBase {
     this.specialization.isCustom = true;
     this.bindGroupLayout = options.bindGroupLayout;
     this.bindGroup = options.bindGroup;
+    this.customVertexBufferLayout = options.customVertexBufferLayout ?? null;
   }
 }

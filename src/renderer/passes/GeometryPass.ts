@@ -136,6 +136,10 @@ export class GeometryPass {
           currentPipeline = pipelineToUse;
         }
 
+        if (mat.customVertexBufferLayout) {
+          if (!group.geometry.customVertexBuffer) continue;
+          passEncoder.setVertexBuffer(2, group.geometry.customVertexBuffer);
+        }
         // Custom materials own their bind group at group 1
         passEncoder.setBindGroup(1, mat.bindGroup);
         passEncoder.setVertexBuffer(0, group.geometry.vertexBuffer);
