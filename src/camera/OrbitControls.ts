@@ -10,8 +10,10 @@ export interface OrbitControlsOptions {
   rotateSpeed?: number;
   /** Fraction of the remaining turn left per 1/60 s: higher trails the pointer more softly. */
   rotateDamping?: number;
-  /** Fraction of distance per wheel delta unit. */
+  /** Fraction of distance per wheel delta unit, or per pixel dragged. */
   zoomSpeed?: number;
+  /** What dollies: the wheel, or a drag with the secondary button, which leaves the wheel to scroll the page. */
+  zoomWith?: "wheel" | "drag";
   /** Fraction of fling velocity kept per 1/60 s: 0 stops dead, 1 never slows. */
   damping?: number;
   /** Fraction of the remaining zoom left per 1/60 s: higher glides longer. */
@@ -35,7 +37,7 @@ const DRAG_THRESHOLD_PX = 3;
 const VELOCITY_SMOOTHING = 0.25;
 
 /**
- * Drag to orbit a target, wheel to dolly. The pointer moves a goal and the camera eases after it
+ * Drag to orbit a target, wheel or secondary drag to dolly. The pointer moves a goal and the camera eases after it
  * every frame, so motion stays smooth however unevenly pointer events arrive. Momentum on release;
  * optional idle spin.
  */
@@ -66,6 +68,7 @@ export class OrbitControls {
   dragged = false;
 
   private canvas: HTMLElement;
+  private zoomButton: number | null;
   private camera: Camera;
   private abort = new AbortController();
   private pointerId: number | null = null;
@@ -83,6 +86,8 @@ export class OrbitControls {
   private initialised = false;
   /** This press slides the target rather than orbiting it. */
   private panning = false;
+  /** This press dollies rather than orbiting. */
+  private zooming = false;
   /** Pan the target still has to make, eased out as turns are: an offset, so code moving the target too isn't undone. */
   private panLeft = [0, 0, 0];
   /** Pan since the last frame, and its smoothed rate per 1/60 s: the fling it carries on with. */
@@ -121,7 +126,12 @@ export class OrbitControls {
     canvas.addEventListener("pointermove", this.onPointerMove, { signal });
     canvas.addEventListener("pointerup", this.onPointerUp, { signal });
     canvas.addEventListener("pointercancel", this.onPointerUp, { signal });
-    canvas.addEventListener("wheel", this.onWheel, { signal, passive: false });
+    if (options.zoomWith === "drag") {
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+    } else {
+      canvas.addEventListener("wheel", this.onWheel, { signal, passive: false });
+    }
+    this.zoomButton = options.zoomWith === "drag" ? 2 : null;
   }
 
   get isDragging(): boolean {
@@ -142,7 +152,7 @@ export class OrbitControls {
     }
     const frames = Math.max(deltaSeconds * 60, 0.0001);
 
-    if (this.isDragging && !this.panning) {
+    if (this.isDragging && !this.panning && !this.zooming) {
       const blend = 1 - Math.pow(1 - VELOCITY_SMOOTHING, frames);
       this.velocityYaw += ((this.goalYaw - this.lastGoalYaw) / frames - this.velocityYaw) * blend;
       this.velocityPitch +=
@@ -294,7 +304,8 @@ export class OrbitControls {
   }
 
   private onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    const isZoom = e.button === this.zoomButton && e.pointerType === "mouse";
+    if (e.button !== 0 && !isZoom) return;
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     // A second finger: the drag becomes a pinch, zooming on the point between them.
     if (this.pointerId !== null) {
@@ -310,7 +321,8 @@ export class OrbitControls {
     this.velocityYaw = 0;
     this.velocityPitch = 0;
     this.dragged = false;
-    this.panning = this.enablePan && e.shiftKey;
+    this.zooming = isZoom;
+    this.panning = !isZoom && this.enablePan && e.shiftKey;
     this.panVelocity.fill(0);
     this.panAdded.fill(0);
     this.canvas.setPointerCapture(e.pointerId);
@@ -337,7 +349,12 @@ export class OrbitControls {
     if (Math.hypot(e.clientX - this.startX, e.clientY - this.startY) > DRAG_THRESHOLD_PX) {
       this.dragged = true;
     }
-    if (this.panning) {
+    if (this.zooming) {
+      this.zoomAnchor = null;
+      this.targetDistance = this.clampDistance(
+        this.targetDistance * Math.exp((e.clientY - this.lastY) * this.zoomSpeed),
+      );
+    } else if (this.panning) {
       // Drags the view with the pointer: the target slides the other way.
       const rect = this.canvas.getBoundingClientRect();
       const [sx, sy] = this.ndc([this.target.x, this.target.y, this.target.z]);

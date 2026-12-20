@@ -47,6 +47,8 @@ export interface RendererOptions {
   renderHeight?: number;
   devicePixelRatio?: number;
   transparentSortEnabled?: boolean;
+  // false for scenes whose materials write their finished colour as emissive: no lighting pass, no shadow maps
+  lightingEnabled?: boolean;
   antiAliasingScale?: number;
   textureSettings?: TextureSettings;
   alphaMode?: GPUCanvasAlphaMode;
@@ -90,6 +92,7 @@ export class Renderer {
   public frustumCulling: boolean = true;
   public skyboxTexture: CubeTexture | null = null;
   public transparentSortEnabled: boolean = true;
+  private lightingEnabled: boolean;
 
   public renderWidth: number = 0;
   public renderHeight: number = 0;
@@ -158,6 +161,7 @@ export class Renderer {
     this.targetRenderHeight = options.renderHeight ?? 0;
     this.devicePixelRatio = options.devicePixelRatio ?? 1;
     this.transparentSortEnabled = options.transparentSortEnabled ?? true;
+    this.lightingEnabled = options.lightingEnabled ?? true;
     this.antiAliasingScale = options.antiAliasingScale ?? 1;
     this.textureSettings = {
       mipmapEnabled:
@@ -225,8 +229,8 @@ export class Renderer {
       this.cameraBindGroupLayout,
       this.lightManager.lightingBindGroupLayout,
       this.sceneUniforms.bindGroupLayout,
-      this.renderWidth,
-      this.renderHeight,
+      this.lightingEnabled ? this.renderWidth : 1,
+      this.lightingEnabled ? this.renderHeight : 1,
     );
 
     this.outputPass = new OutputPass(
@@ -497,20 +501,23 @@ export class Renderer {
     gBufferPassEncoder.end();
 
     // Lighting Pass
-    this.lightingPass.render(
-      commandEncoder,
-      this.geometryBuffer,
-      camera,
-      this.lightManager.lightingBindGroup,
-      this.sceneUniforms.bindGroup,
-    );
+    if (this.lightingEnabled) {
+      this.lightingPass.render(
+        commandEncoder,
+        this.geometryBuffer,
+        camera,
+        this.lightManager.lightingBindGroup,
+        this.sceneUniforms.bindGroup,
+      );
+    }
+    const sceneColorView = this.sceneColorView;
 
     // Skybox renders into depth=1 regions
     if (this.skyboxTexture) {
       this.skyboxPass.render(
         commandEncoder,
         camera.uniforms.bindGroup,
-        this.lightingPass.outputView,
+        sceneColorView,
       );
     }
 
@@ -524,7 +531,7 @@ export class Renderer {
         commandEncoder,
         forwardPassMeshes,
         camera,
-        this.lightingPass.outputView,
+        sceneColorView,
         this.geometryBuffer.depthView,
       );
     }
@@ -539,7 +546,7 @@ export class Renderer {
         commandEncoder,
         camera,
         emitters,
-        this.lightingPass.outputView,
+        sceneColorView,
         this.geometryBuffer.depthView,
       );
     }
@@ -681,7 +688,7 @@ export class Renderer {
     encoder: GPUCommandEncoder,
     camera: Camera,
   ): GPUTextureView {
-    let lastOutputView: GPUTextureView = this.lightingPass.outputView;
+    let lastOutputView: GPUTextureView = this.sceneColorView;
 
     if (this.postPasses.length > 0) {
       this.createPostPassTextures();
@@ -696,8 +703,8 @@ export class Renderer {
       };
 
       // Strict A/B ping-pong: pass 0 → B, pass 1 → A, ...
-      // lightingPass.outputView is the initial read source and is never written to.
-      let readView: GPUTextureView = this.lightingPass.outputView;
+      // The scene colour is the initial read source and is never written to.
+      let readView: GPUTextureView = this.sceneColorView;
       for (let i = 0; i < this.postPasses.length; i++) {
         const writeView =
           i % 2 === 0 ? this.postPassViewB! : this.postPassViewA!;
@@ -867,7 +874,15 @@ export class Renderer {
     return { width: this.canvas.width, height: this.canvas.height };
   }
 
+  // Where the lit scene is: without a lighting pass, the G-buffer's emissive target
+  private get sceneColorView(): GPUTextureView {
+    return this.lightingEnabled
+      ? this.lightingPass.outputView
+      : this.geometryBuffer.emissiveView;
+  }
+
   private calculateShadowMapSize(): number {
+    if (!this.lightingEnabled) return 1;
     const minDimension = Math.min(this.renderWidth, this.renderHeight);
     return Math.min(minDimension * SHADOW_MAP_SIZE_RATIO, MAX_SHADOW_MAP_SIZE);
   }
@@ -878,7 +893,9 @@ export class Renderer {
       this.renderWidth,
       this.renderHeight,
     );
-    this.lightingPass.resize(this.renderWidth, this.renderHeight);
+    if (this.lightingEnabled) {
+      this.lightingPass.resize(this.renderWidth, this.renderHeight);
+    }
 
     if (this.postPassTextureA) {
       this.postPassTextureA.destroy();

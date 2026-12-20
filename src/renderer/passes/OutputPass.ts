@@ -1,11 +1,17 @@
 import shader from "./OutputPass.wgsl?raw";
 
 const _layouts = new Map<GPUSamplerBindingType, GPUBindGroupLayout>();
+// A destroyed renderer's device can't be reused: a new device needs its own layouts.
+let _layoutsDevice: GPUDevice | null = null;
 
 export function createOutputPassBindGroupLayout(
   device: GPUDevice,
   samplerType: GPUSamplerBindingType,
 ): GPUBindGroupLayout {
+  if (_layoutsDevice !== device) {
+    _layouts.clear();
+    _layoutsDevice = device;
+  }
   const cached = _layouts.get(samplerType);
   if (cached) return cached;
 
