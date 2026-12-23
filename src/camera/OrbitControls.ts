@@ -24,6 +24,8 @@ export interface OrbitControlsOptions {
   zoomToCursor?: boolean;
   /** Shift-drag slides the target across the view. */
   enablePan?: boolean;
+  /** Fingers a touch turns the view with. Two leave one finger to scroll the page; two then turn and pinch at once. */
+  touchFingers?: 1 | 2;
   /** Radians the view may turn either side of straight on: a scene with a back the camera mustn't reach. */
   minYaw?: number;
   maxYaw?: number;
@@ -99,6 +101,7 @@ export class OrbitControls {
   private touches = new Map<number, { x: number; y: number }>();
   /** A pinch under way: the fingers' spread and the zoom when it began. */
   private pinch: { spread: number; distance: number } | null = null;
+  private touchFingers: 1 | 2;
 
   constructor(canvas: HTMLElement, camera: Camera, options: OrbitControlsOptions = {}) {
     this.canvas = canvas;
@@ -120,6 +123,7 @@ export class OrbitControls {
     this.maxYaw = options.maxYaw ?? Infinity;
     this.minPitch = Math.max(-MAX_PITCH, options.minPitch ?? -MAX_PITCH);
     this.maxPitch = Math.min(MAX_PITCH, options.maxPitch ?? MAX_PITCH);
+    this.touchFingers = options.touchFingers ?? 1;
 
     const { signal } = this.abort;
     canvas.addEventListener("pointerdown", this.onPointerDown, { signal });
@@ -132,6 +136,11 @@ export class OrbitControls {
       canvas.addEventListener("wheel", this.onWheel, { signal, passive: false });
     }
     this.zoomButton = options.zoomWith === "drag" ? 2 : null;
+    if (this.touchFingers === 2) {
+      // One finger scrolls the page as it would anywhere; the page never pinch-zooms under two.
+      canvas.style.touchAction = "pan-x pan-y";
+      canvas.addEventListener("touchmove", this.onTouchMove, { signal, passive: false });
+    }
   }
 
   get isDragging(): boolean {
@@ -307,6 +316,10 @@ export class OrbitControls {
     const isZoom = e.button === this.zoomButton && e.pointerType === "mouse";
     if (e.button !== 0 && !isZoom) return;
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === "touch" && this.touchFingers === 2) {
+      if (this.touches.size === 2) this.startTwoFingers();
+      return;
+    }
     // A second finger: the drag becomes a pinch, zooming on the point between them.
     if (this.pointerId !== null) {
       if (this.touches.size !== 2) return;
@@ -331,6 +344,10 @@ export class OrbitControls {
   private onPointerMove = (e: PointerEvent) => {
     if (!this.touches.has(e.pointerId)) return;
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === "touch" && this.touchFingers === 2) {
+      this.moveTwoFingers();
+      return;
+    }
     if (this.pinch) {
       const [a, b] = [...this.touches.values()];
       const rect = this.canvas.getBoundingClientRect();
@@ -386,6 +403,42 @@ export class OrbitControls {
     }
     if (e.pointerId !== this.pointerId) return;
     this.pointerId = null;
+  };
+
+  /** Two fingers down: their midpoint turns the view, their spread zooms it. */
+  private startTwoFingers() {
+    const [a, b] = [...this.touches.values()];
+    for (const pointerId of this.touches.keys()) this.canvas.setPointerCapture(pointerId);
+    this.pointerId = [...this.touches.keys()][0]!;
+    this.startX = this.lastX = (a.x + b.x) / 2;
+    this.startY = this.lastY = (a.y + b.y) / 2;
+    this.velocityYaw = 0;
+    this.velocityPitch = 0;
+    this.dragged = false;
+    this.zooming = false;
+    this.panning = false;
+    this.pinch = { spread: this.spread(), distance: this.targetDistance };
+  }
+
+  private moveTwoFingers() {
+    if (!this.pinch || this.touches.size !== 2) return;
+    const [a, b] = [...this.touches.values()];
+    const x = (a.x + b.x) / 2;
+    const y = (a.y + b.y) / 2;
+    if (Math.hypot(x - this.startX, y - this.startY) > DRAG_THRESHOLD_PX) this.dragged = true;
+    this.goalYaw -= (x - this.lastX) * this.rotateSpeed;
+    this.goalPitch += (y - this.lastY) * this.rotateSpeed;
+    this.lastX = x;
+    this.lastY = y;
+    this.zoomAnchor = null;
+    this.targetDistance = this.clampDistance(
+      (this.pinch.distance * this.pinch.spread) / Math.max(this.spread(), 1),
+    );
+  }
+
+  /** Two fingers on the view are its own: the page neither scrolls nor zooms under them. */
+  private onTouchMove = (e: TouchEvent) => {
+    if (e.touches.length >= 2 && e.cancelable) e.preventDefault();
   };
 
   private spread(): number {
